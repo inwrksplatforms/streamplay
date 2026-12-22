@@ -1,0 +1,90 @@
+
+name: StreamPlay Android TV APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build StreamPlay APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify project files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s settings.gradle
+          test -s build.gradle
+          test -s app/build.gradle
+          test -s app/src/main/AndroidManifest.xml
+          test -s app/src/main/java/com/streamplay/tv/MainActivity.kt
+
+          if [ ! -s app/src/main/assets/streamplay-ui.html ]; then
+            if [ -s streamplay_IPTV_Player.html ]; then
+              mkdir -p app/src/main/assets
+              cp streamplay_IPTV_Player.html \
+                app/src/main/assets/streamplay-ui.html
+            elif [ -s streamplay-ui.html ]; then
+              mkdir -p app/src/main/assets
+              cp streamplay-ui.html \
+                app/src/main/assets/streamplay-ui.html
+            else
+              echo "::error::Approved StreamPlay UI is missing."
+              exit 1
+            fi
+          fi
+
+          test -s app/src/main/assets/streamplay-ui.html
+
+      - name: Configure Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK
+        run: |
+          sdkmanager "platforms;android-34"
+          sdkmanager "build-tools;34.0.0"
+
+      - name: Configure Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Enable AndroidX
+        run: |
+          printf '%s\n' \
+            'android.useAndroidX=true' \
+            'android.enableJetifier=true' \
+            > gradle.properties
+
+      - name: Build APK
+        run: |
+          gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: StreamPlay-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
